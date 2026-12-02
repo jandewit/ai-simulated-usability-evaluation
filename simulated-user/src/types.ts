@@ -20,6 +20,7 @@ export interface SimulatedUserConfig {
   outputDir?: string;
   userGoal?: string;
   headless?: boolean;
+  viewport?: { width: number; height: number };
   testData?: TestData;
 }
 
@@ -56,6 +57,11 @@ export interface SystemUsabilityScale {
   score: number; // 0-100, calculated from 10 questions
   adjective: string; // "poor", "ok", "good", "excellent"
   timestamp: string;
+  participantResponses: {
+    P1: "Yes" | "No" | "I'm not sure";
+    P2: string;
+    P3: string;
+  };
   
   // 10-item SUS questionnaire responses (1-5 scale)
   questions: {

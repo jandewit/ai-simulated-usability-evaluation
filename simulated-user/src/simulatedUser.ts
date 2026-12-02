@@ -6,6 +6,17 @@ import { VisionAnalyzer } from "./visionAnalyzer.js";
 import { BrowserController } from "./browserController.js";
 import { HeatmapGenerator } from "./heatmapGenerator.js";
 import { SusEvaluator } from "./susEvaluator.js";
+import { DEFAULT_USER_GOAL } from "./studyPrompt.js";
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]!);
+}
 
 export class SimulatedUser {
   private config: SimulatedUserConfig;
@@ -22,6 +33,7 @@ export class SimulatedUser {
       outputDir: "./output",
       headless: true,
       ...config,
+      userGoal: config.userGoal || DEFAULT_USER_GOAL,
     };
 
     this.outputDir = this.config.outputDir!;
@@ -31,7 +43,7 @@ export class SimulatedUser {
       id: randomUUID(),
       startTime: new Date().toISOString(),
       targetUrl: config.targetUrl,
-      userGoal: config.userGoal,
+      userGoal: this.config.userGoal,
       steps: [],
       status: "active",
     };
@@ -55,7 +67,7 @@ export class SimulatedUser {
         console.log(`🎯 User Goal: ${this.config.userGoal}`);
       }
 
-      await this.browserController.launch(this.config.headless);
+      await this.browserController.launch(this.config.headless, this.config.viewport);
       await this.browserController.navigate(this.config.targetUrl);
 
       const maxIterations = this.config.maxIterations || 5;
@@ -85,11 +97,12 @@ export class SimulatedUser {
       if (this.session.steps.length > 0) {
         console.log("\n📊 Evaluating website usability with System Usability Scale...");
         try {
-          const lastStep = this.session.steps[this.session.steps.length - 1];
+          const finalScreenshot = await this.browserController.takeScreenshot("screenshot_final.png");
           this.session.susEvaluation = await this.susEvaluator.evaluateSessionUsability(
-            lastStep.screenshotPath,
+            finalScreenshot,
             this.session.steps,
-            this.config.userGoal
+            this.config.userGoal,
+            this.session.stoppingReason
           );
           console.log(`✅ SUS Score: ${this.session.susEvaluation.score}/100 (${this.session.susEvaluation.adjective})`);
         } catch (error) {
@@ -452,6 +465,15 @@ export class SimulatedUser {
           ? `
       <div style="grid-column: 1 / -1; background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; padding: 20px; border-radius: 8px; margin-bottom: 20px;">
         <h3 style="font-size: 1.2em; margin-bottom: 15px;">📊 System Usability Scale (SUS) Evaluation</h3>
+
+        <div style="background: rgba(0,0,0,0.2); padding: 15px; border-radius: 4px; margin-bottom: 15px; white-space: pre-wrap;">
+          <strong>P1. Were you able to complete the purchase?</strong>
+          ${escapeHtml(this.session.susEvaluation.participantResponses.P1)}
+          <strong>P2. Problems, obstacles or confusing moments:</strong>
+          ${escapeHtml(this.session.susEvaluation.participantResponses.P2)}
+          <strong>P3. If you stopped before finishing, what made you stop?</strong>
+          ${escapeHtml(this.session.susEvaluation.participantResponses.P3)}
+        </div>
         
         <!-- SUS Score Card -->
         <div style="display: grid; grid-template-columns: auto 1fr; gap: 20px; margin-bottom: 20px; align-items: center;">

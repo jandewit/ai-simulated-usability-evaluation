@@ -1,6 +1,7 @@
 import OpenAI from "openai";
 import fs from "fs";
 import { SystemUsabilityScale, SessionStep } from "./types.js";
+import { STUDY_PERSONA } from "./studyPrompt.js";
 
 export class SusEvaluator {
   private client: OpenAI;
@@ -12,7 +13,8 @@ export class SusEvaluator {
   async evaluateSessionUsability(
     screenshotPath: string,
     steps: SessionStep[],
-    userGoal?: string
+    userGoal?: string,
+    stoppingReason?: string
   ): Promise<SystemUsabilityScale> {
     const imageBuffer = fs.readFileSync(screenshotPath);
     const base64Image = imageBuffer.toString("base64");
@@ -31,14 +33,23 @@ Step ${step.iteration}:
 
     const goalContext = userGoal ? `User's goal: ${userGoal}\n` : "";
 
-    const evaluationPrompt = `You are a usability expert evaluating a website based on AI simulated user interactions using the validated System Usability Scale (SUS) questionnaire.
+    const evaluationPrompt = `${STUDY_PERSONA}
 
 ${goalContext}
-Final state screenshot is provided. Here's the interaction history:
+The final state screenshot is provided. Here's your interaction history:
 
 ${stepsSummary}
 
-Rate this website on the official 10-item SUS questionnaire. For each question, provide a rating from 1 (Strongly Disagree) to 5 (Strongly Agree) based on what you observe from the screenshot and interaction history.
+Session ended: ${stoppingReason || "The session reached its maximum number of iterations."}
+Use only your experience in the interaction history and final screenshot. Do not invent events or assume the purchase was completed without evidence.
+
+Now answer the following questions as yourself, the person described in your persona, about your own experience just now. Write the open answers in your own words, the way this person would type them into a questionnaire.
+P1. Were you able to complete the purchase? Answer "Yes", "No" or "I'm not sure".
+P2. Please describe any problems, obstacles or confusing moments you experienced while doing the task. For each one explain where it happened, what you tried to do, and what happened instead. If you had no problems, write "none".
+P3. If you stopped before finishing, what made you stop? If you finished, write "not applicable".
+
+AI SUS questionnaire: Please think about the website you just used. For each statement below, choose how much you agree or disagree, as yourself, the person described in your persona, based on your own experience during the task. Go with your first impression.
+1 = Strongly disagree, 2 = Disagree, 3 = Neither agree nor disagree, 4 = Agree, 5 = Strongly agree
 
 The 10 SUS questions are:
 1. I think that I would like to use this website frequently.
@@ -54,6 +65,11 @@ The 10 SUS questions are:
 
 Respond with ONLY a valid JSON object (no markdown, no additional text):
 {
+  "participantResponses": {
+    "P1": "I'm not sure",
+    "P2": "Your answer",
+    "P3": "Your answer"
+  },
   "questions": {
     "1": 4,
     "2": 2,
@@ -66,12 +82,12 @@ Respond with ONLY a valid JSON object (no markdown, no additional text):
     "9": 4,
     "10": 2
   },
-  "analysis": "Brief analysis of the website based on these responses"
+  "analysis": "Brief explanation of your responses"
 }`;
 
     const response = await this.client.chat.completions.create({
       model: "gpt-6.1-terra",
-      max_completion_tokens: 1024,
+      max_completion_tokens: 2048,
       messages: [
         {
           role: "user",
@@ -103,6 +119,29 @@ Respond with ONLY a valid JSON object (no markdown, no additional text):
     }
 
     const parsed = JSON.parse(jsonMatch[0]);
+
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("Invalid questionnaire response");
+    }
+    const participantResponses = parsed.participantResponses;
+    if (
+      !participantResponses ||
+      !["Yes", "No", "I'm not sure"].includes(participantResponses.P1) ||
+      typeof participantResponses.P2 !== "string" ||
+      !participantResponses.P2.trim() ||
+      typeof participantResponses.P3 !== "string" ||
+      !participantResponses.P3.trim()
+    ) {
+      throw new Error("Invalid participant questionnaire responses");
+    }
+    if (
+      !parsed.questions ||
+      Array.from({ length: 10 }, (_, i) => parsed.questions[String(i + 1)])
+        .some((answer) => !Number.isInteger(answer) || answer < 1 || answer > 5) ||
+      typeof parsed.analysis !== "string"
+    ) {
+      throw new Error("Invalid SUS questionnaire responses");
+    }
 
     // Calculate SUS score using the official formula
     // Odd questions (1,3,5,7,9): contribution = response - 1
@@ -138,6 +177,7 @@ Respond with ONLY a valid JSON object (no markdown, no additional text):
       score,
       adjective,
       questions: parsed.questions,
+      participantResponses,
       analysis: parsed.analysis,
       timestamp: new Date().toISOString(),
     };

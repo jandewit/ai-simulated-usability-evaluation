@@ -9,6 +9,10 @@ const config = {
   maxIterations: parseInt(process.env.MAX_ITERATIONS || "5"),
   outputDir: process.env.OUTPUT_DIR || "./output",
   headless: process.env.HEADLESS !== "false",
+  viewport: {
+    width: parseInt(process.env.VIEWPORT_WIDTH || "1440"),
+    height: parseInt(process.env.VIEWPORT_HEIGHT || "900"),
+  },
   testData: {
     email: process.env.TEST_EMAIL || "test@example.com",
     firstName: process.env.TEST_FIRST_NAME || "John",
@@ -18,7 +22,7 @@ const config = {
     city: process.env.TEST_CITY || "Springfield",
     state: process.env.TEST_STATE || "IL",
     postalCode: process.env.TEST_POSTAL || "62701",
-    country: process.env.TEST_COUNTRY || "United States",
+    country: process.env.TEST_COUNTRY || "The Netherlands",
     cardNumber: process.env.TEST_CARD_NUMBER || "4111111111111111",
     cardExpiry: process.env.TEST_CARD_EXPIRY || "12/25",
     cardCvc: process.env.TEST_CARD_CVC || "123",

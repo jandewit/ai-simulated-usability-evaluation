@@ -19,10 +19,12 @@ export class HeatmapGenerator {
   }
 
   private static generateSVGHeatmap(points: AttentionPoint[], screenshotPath: string): string {
-    // Screenshots are 1265x1911 pixels (aspect ratio ~1.51)
-    // Calculate viewBox to maintain correct aspect ratio
+    // Use the real screenshot size so the overlay lines up with the image
+    const png = fs.readFileSync(screenshotPath);
+    const imageWidth = png.readUInt32BE(16);
+    const imageHeight = png.readUInt32BE(20);
     const viewBoxWidth = 100;
-    const viewBoxHeight = 100 * (1911 / 1265); // ≈ 151.03
+    const viewBoxHeight = 100 * (imageHeight / imageWidth);
 
     let defs = `<defs>`;
 

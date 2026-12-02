@@ -2,6 +2,7 @@ import OpenAI from "openai";
 import fs from "fs";
 import path from "path";
 import { ActionDecision, AttentionPoint, TestData } from "./types.js";
+import { STUDY_PERSONA } from "./studyPrompt.js";
 
 export class VisionAnalyzer {
   private client: OpenAI;
@@ -21,15 +22,13 @@ export class VisionAnalyzer {
     const base64Image = imageBuffer.toString("base64");
 
     // Build test data reference for the prompt
-    const testDataInfo = this.testData ? `
-TEST DATA AVAILABLE FOR FORM FILLING:
-- Email: ${this.testData.email}
-- Name: ${this.testData.firstName} ${this.testData.lastName}
-- Phone: ${this.testData.phone}
-- Address: ${this.testData.streetAddress}, ${this.testData.city}, ${this.testData.state} ${this.testData.postalCode}
-- Country: ${this.testData.country}
-- Payment Card: ${this.testData.cardNumber} (Exp: ${this.testData.cardExpiry}, CVC: ${this.testData.cardCvc})
-` : "";
+    const availableTestData = Object.entries(this.testData || {})
+      .filter(([, value]) => value)
+      .map(([field, value]) => `- ${field}: ${value}`)
+      .join("\n");
+    const testDataInfo = availableTestData
+      ? `\nTEST DATA AVAILABLE FOR FORM FILLING:\n${availableTestData}\n`
+      : "\nNo test data was provided for form filling.\n";
 
     const goalContext = userGoal
       ? `\nUser goal: ${userGoal}`
@@ -40,7 +39,9 @@ TEST DATA AVAILABLE FOR FORM FILLING:
         ? `\n\nPrevious actions taken:\n${previousActions.slice(-5).join("\n")}`
         : "";
 
-    const userPrompt = `You are a usability testing AI analyzing a website screenshot. Analyze this image and decide the next action to take.${goalContext}${historyContext}${testDataInfo}
+    const userPrompt = `${STUDY_PERSONA}
+
+Look at the website screenshot and decide what to do next as this participant.${goalContext}${historyContext}${testDataInfo}
 
 ACTION TYPES:
 1. "click": Click on an interactive element (button, link, input field, etc.)
@@ -55,6 +56,7 @@ FORM FILLING STRATEGY:
 - DO NOT click on form fields - just use "type" action with the field description and the value to enter
 - The "type" action will intelligently find and focus the field, then enter the text
 - Use the test data provided above in this prompt to fill forms
+- Never invent form data. If a required value was not provided, stop and explain what is missing.
 - Adapt field values appropriately (e.g., use email for email fields, phone for phone fields)
 - IMPORTANT: type actions are for filling text INTO fields, not for clicking on them first
 - If a form extends beyond the visible area or you need to see more fields/buttons, SCROLL DOWN first
@@ -128,30 +130,44 @@ Please respond with ONLY a valid JSON object (no markdown, no additional text):
   ]
 }`;
 
-    const response = await this.client.chat.completions.create({
-      model: "gpt-6.1-terra",
-      max_completion_tokens: 1024,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "image_url",
-              image_url: {
-                url: `data:image/png;base64,${base64Image}`,
-                detail: "low",
+    // Reasoning tokens count against max_completion_tokens, so a small budget can leave
+    // the visible answer empty. Retry a few times and report why if it keeps happening.
+    let content: string | null | undefined;
+    for (let attempt = 1; attempt <= 3 && !content; attempt++) {
+      const response = await this.client.chat.completions.create({
+        model: "gpt-6.1-terra",
+        max_completion_tokens: 4096,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image_url",
+                image_url: {
+                  url: `data:image/png;base64,${base64Image}`,
+                  detail: "low",
+                },
               },
-            },
-            {
-              type: "text",
-              text: userPrompt,
-            },
-          ],
-        },
-      ],
-    });
+              {
+                type: "text",
+                text: userPrompt,
+              },
+            ],
+          },
+        ],
+      });
 
-    const content = response.choices[0].message.content;
+      const choice = response.choices[0];
+      content = choice?.message?.content;
+      if (!content) {
+        const reason = choice?.message?.refusal || choice?.finish_reason || "unknown";
+        console.warn(`  ⚠️ Empty response from OpenAI (attempt ${attempt}/3, reason: ${reason})`);
+        if (attempt === 3) {
+          throw new Error(`No content in response from OpenAI (reason: ${reason})`);
+        }
+      }
+    }
+
     if (!content) {
       throw new Error("No content in response from OpenAI");
     }

@@ -31,7 +31,7 @@ An intelligent automation tool that simulates human users interacting with websi
    Edit `.env` and add:
    - `OPENAI_API_KEY` – Your OpenAI API key
    - `TARGET_URL` – The website to test (e.g., `https://example.com`)
-   - `USER_GOAL` – (Optional) What the AI should try to accomplish
+   - `USER_GOAL` – (Optional) Override the default Reboot laptop checkout task
 
 ## Quick Start
 
@@ -63,21 +63,25 @@ The session will:
 |----------|----------|---------|-------------|
 | `OPENAI_API_KEY` | ✅ Yes | - | Your OpenAI API key |
 | `TARGET_URL` | ✅ Yes | - | Website URL to test |
-| `USER_GOAL` | ❌ No | - | Specific task for the AI (e.g., "Add item to cart") |
+| `USER_GOAL` | ❌ No | Reboot cheapest Apple laptop checkout | Override the default task |
 | `MAX_ITERATIONS` | ❌ No | 5 | Maximum steps (may stop earlier with early stopping) |
 | `OUTPUT_DIR` | ❌ No | ./output | Where to save results |
 | `HEADLESS` | ❌ No | true | Run browser in headless mode |
+| `VIEWPORT_WIDTH` / `VIEWPORT_HEIGHT` | ❌ No | 1440 / 900 | Browser window size in pixels |
 
 ## 📊 System Usability Scale (SUS) & Early Stopping
 
 ### SUS Evaluation
 
-After all interactions, the tool automatically evaluates the website using the **official validated 10-item System Usability Scale questionnaire**:
+The simulated participant is a regular online shopper visiting Reboot for the first time. By default, the task is to find the cheapest Apple laptop and complete the prototype checkout using only supplied test data. `USER_GOAL` can override the task; the persona remains the same. The CLI provides fictional default test data, which can be overridden with `TEST_*` environment variables. If required information is missing, the participant is instructed to stop rather than invent it.
+
+After all interactions, the simulated participant answers three questions about purchase completion, problems and stopping, followed by the **10-item System Usability Scale questionnaire**. These are AI-generated responses, not responses from a human participant.
 
 **What you get:**
 - **SUS Score:** 0-100 (Industry average: 68, >68 is "good")
 - **Adjective:** "poor", "ok", "good", or "excellent"
 - **10-Item Responses:** Each question rated 1-5 scale
+- **Participant Responses:** P1 (Yes, No, or I'm not sure), P2 (problems), and P3 (reason for stopping), in `susEvaluation.participantResponses` in the JSON report and in the HTML report
 - **Analysis:** AI-generated reasoning
 
 **The 10 Official SUS Questions:**
@@ -125,7 +129,7 @@ npm run dev
 **General exploration:**
 ```bash
 export TARGET_URL="https://docs.example.com"
-# No USER_GOAL – AI will explore naturally
+export USER_GOAL="Explore the website naturally"
 npm run dev
 ```
 
@@ -201,7 +205,7 @@ Controller Analyzer    Generator  Evaluator
 6. **Heatmap Generation** – Attention points visualized as SVG overlay
 7. **Action Execution** – Browser executes the recommended action
 8. **Loop** – Repeat until max iterations or early stop triggered
-9. **SUS Evaluation** – At end, AI evaluates website usability on 5 dimensions
+9. **Questionnaire** – The simulated participant answers the open questions and 10 SUS items
 10. **Report Generation** – HTML report with all data and visualizations
 
 ### Vision Analysis Details

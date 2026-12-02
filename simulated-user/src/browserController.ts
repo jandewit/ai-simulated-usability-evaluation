@@ -11,9 +11,9 @@ export class BrowserController {
     this.outputDir = outputDir;
   }
 
-  async launch(headless: boolean = true): Promise<void> {
+  async launch(headless: boolean = true, viewport: { width: number; height: number } = { width: 1440, height: 900 }): Promise<void> {
     this.browser = await chromium.launch({ headless });
-    const context = await this.browser.newContext();
+    const context = await this.browser.newContext({ viewport });
     this.page = await context.newPage();
   }
 
@@ -91,32 +91,52 @@ export class BrowserController {
       
       // PRIORITY: If coordinates are provided, use them first (more reliable)
       if (coordinates) {
-        const viewport = await this.page.viewportSize();
-        if (!viewport) {
-          console.log(`  ✗ Could not get viewport size`);
-          return;
-        }
+        // The AI sees a full-page screenshot, so its percentages refer to the whole document,
+        // not just the visible window. Scroll the target into view, then click in viewport pixels.
+        const position = await this.page.evaluate(({ px, py }) => {
+          const doc = document.documentElement;
+          const pageWidth = Math.max(doc.scrollWidth, document.body?.scrollWidth ?? 0);
+          const pageHeight = Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0);
+          const pageX = (px / 100) * pageWidth;
+          const pageY = (py / 100) * pageHeight;
 
-        // Convert percentages to pixels
-        const pixelX = (coordinates.x / 100) * viewport.width;
-        const pixelY = (coordinates.y / 100) * viewport.height;
+          window.scrollTo(
+            Math.max(0, pageX - window.innerWidth / 2),
+            Math.max(0, pageY - window.innerHeight / 2)
+          );
 
-        console.log(`  📐 Viewport: ${viewport.width}x${viewport.height}`);
+          return {
+            x: pageX - window.scrollX,
+            y: pageY - window.scrollY,
+            pageWidth,
+            pageHeight,
+          };
+        }, { px: coordinates.x, py: coordinates.y });
+        await this.page.waitForTimeout(200);
+
+        const pixelX = position.x;
+        const pixelY = position.y;
+
+        console.log(`  📐 Page: ${position.pageWidth}x${position.pageHeight}`);
         console.log(`  📍 Target pixel coords: (${pixelX.toFixed(0)}, ${pixelY.toFixed(0)})`);
 
-        try {
-          // Try to find the nearest clickable element to the coordinates first
-          const nearbyElement = await this.findNearestClickableElement(pixelX, pixelY, target);
-          if (nearbyElement) {
-            console.log(`  ✓ Found clickable element, clicking it`);
-            await nearbyElement.click({ force: true });
+        // The AI's coordinates can be off by a lot, so prefer a visible element whose name
+        // matches its description, choosing the closest match to the estimated position.
+        const named = target ? await this.findClickableByName(target, pixelX, pixelY) : null;
+        if (named) {
+          console.log(`  🎯 Matched "${named.name}" at (${named.x.toFixed(0)}, ${named.y.toFixed(0)})`);
+          try {
+            await this.page.mouse.click(named.x, named.y);
+            console.log(`  ✓ Successfully clicked matched element`);
             return;
+          } catch (matchError) {
+            console.warn(`  ✗ Click on matched element failed:`, matchError instanceof Error ? matchError.message : matchError);
           }
-        } catch (error) {
-          // Element not found, continue to direct click
         }
 
-        // Fallback: direct mouse click
+        // Click exactly where the AI pointed, like a real user. Snapping to the nearest DOM
+        // element is wrong for canvas-based pages (e.g. Figma prototypes), where the nearest
+        // DOM element is the host page's own UI, such as "Cookies settings".
         try {
           console.log(`  🖱️ Direct mouse click`);
           await this.page.mouse.click(pixelX, pixelY);
@@ -202,6 +222,79 @@ export class BrowserController {
       console.log(`  ✗ All click strategies failed`);
     } catch (error) {
       console.warn(`  ✗ Click failed:`, error instanceof Error ? error.message : error);
+    }
+  }
+
+  private async findClickableByName(
+    target: string,
+    x: number,
+    y: number
+  ): Promise<{ x: number; y: number; name: string } | null> {
+    if (!this.page) return null;
+
+    try {
+      return await this.page.evaluate(
+        ({ description, px, py }) => {
+          const ignored = new Set([
+            "the", "a", "an", "on", "of", "in", "to", "at", "for", "and", "or", "with", "from",
+            "button", "link", "icon", "card", "first", "second", "third", "next", "near", "below",
+            "above", "top", "bottom", "left", "right", "this", "that", "item", "element", "area",
+          ]);
+          const normalise = (word: string) => (word === "cart" || word === "basket" ? "bag" : word);
+          const words = (text: string) =>
+            (text.toLowerCase().match(/[a-z0-9]+/g) || [])
+              .filter((word) => word.length > 1 && !ignored.has(word))
+              .map(normalise);
+
+          const wanted = new Set(words(description));
+          if (wanted.size === 0) return null;
+
+          const candidates = Array.from(
+            document.querySelectorAll(
+              'button, a[href], [role="button"], [role="link"], input[type="button"], input[type="submit"], [onclick]'
+            )
+          ) as HTMLElement[];
+
+          let best: { x: number; y: number; name: string; score: number; distance: number } | null = null;
+
+          for (const el of candidates) {
+            const rect = el.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) continue;
+            const cx = rect.left + rect.width / 2;
+            const cy = rect.top + rect.height / 2;
+            if (cx < 0 || cy < 0 || cx > window.innerWidth || cy > window.innerHeight) continue;
+
+            // Skip elements that are covered by something else (e.g. a drawer or cookie banner)
+            const top = document.elementFromPoint(cx, cy);
+            if (!top || (top !== el && !el.contains(top))) continue;
+
+            const name = (
+              el.getAttribute("aria-label") ||
+              el.innerText ||
+              el.getAttribute("title") ||
+              (el as HTMLInputElement).value ||
+              ""
+            ).trim();
+            const nameWords = new Set(words(name));
+            let score = 0;
+            wanted.forEach((word) => {
+              if (nameWords.has(word)) score++;
+            });
+            if (score === 0) continue;
+
+            const distance = Math.hypot(cx - px, cy - py);
+            if (!best || score > best.score || (score === best.score && distance < best.distance)) {
+              best = { x: cx, y: cy, name: name.substring(0, 60), score, distance };
+            }
+          }
+
+          return best ? { x: best.x, y: best.y, name: best.name } : null;
+        },
+        { description: target, px: x, py: y }
+      );
+    } catch (error) {
+      console.log(`  ⚠ Name matching failed:`, error instanceof Error ? error.message : error);
+      return null;
     }
   }
 
@@ -505,6 +598,15 @@ export class BrowserController {
 
       if (scrollResult.scrolled) {
         console.log(`  ✓ Scrolled ${direction} in ${scrollResult.element} (${scrollResult.before} → ${scrollResult.after})`);
+      } else if (direction === "down" || direction === "up") {
+        // Canvas-based pages (e.g. Figma prototypes) scroll internally on wheel events,
+        // not through the DOM, so scroll with the mouse wheel like a real user.
+        const viewport = this.page.viewportSize();
+        if (viewport) {
+          await this.page.mouse.move(viewport.width / 2, viewport.height / 2);
+        }
+        await this.page.mouse.wheel(0, direction === "down" ? 300 : -300);
+        console.log(`  ✓ Scrolled ${direction} with the mouse wheel`);
       } else {
         console.log(`  ⚠️ Scroll failed - no scrollable content found`);
       }
