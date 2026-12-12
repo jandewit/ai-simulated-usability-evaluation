@@ -1,7 +1,7 @@
 {
   "name": "simulated-user",
   "version": "1.0.0",
-  "description": "AI-powered simulated user for website usability testing with Playwright and OpenAI Vision",
+  "description": "AI-powered simulated user for website usability testing with Playwright, OpenAI, or Claude",
   "main": "src/main.ts",
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "example": "node --loader ts-node/esm example.ts",
     "build": "tsc",
     "start": "node dist/main.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "npm run build && node --test"
   },
   "keywords": [
     "playwright",
@@ -21,6 +21,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
     "dotenv": "^18.0.10",
     "openai": "^4.52.0",
     "playwright": "^1.48.0"

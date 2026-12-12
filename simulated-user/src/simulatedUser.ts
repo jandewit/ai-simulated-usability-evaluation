@@ -48,8 +48,8 @@ export class SimulatedUser {
       status: "active",
     };
 
-    this.visionAnalyzer = new VisionAnalyzer(config.apiKey, config.testData);
-    this.susEvaluator = new SusEvaluator(config.apiKey);
+    this.visionAnalyzer = new VisionAnalyzer(config.apiKey, config.testData, config.provider, config.model);
+    this.susEvaluator = new SusEvaluator(config.apiKey, config.provider, config.model);
     this.browserController = new BrowserController(this.outputDir);
   }
 

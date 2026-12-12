@@ -5,7 +5,12 @@
  */
 
 import fs from "fs";
-import path from "path";
+import { createRequire } from "module";
+import "dotenv/config.js";
+
+const require = createRequire(import.meta.url);
+const provider = process.env.AI_PROVIDER || "openai";
+const apiKeyVariable = provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
 
 const checks = [
   {
@@ -17,10 +22,10 @@ const checks = [
     test: () => fs.existsSync("node_modules"),
   },
   {
-    name: "OpenAI package",
+    name: "AI provider package",
     test: () => {
       try {
-        require.resolve("openai");
+        require.resolve(provider === "anthropic" ? "@anthropic-ai/sdk" : "openai");
         return true;
       } catch {
         return false;
@@ -43,8 +48,12 @@ const checks = [
     test: () => fs.existsSync(".env"),
   },
   {
-    name: "OPENAI_API_KEY set",
-    test: () => !!process.env.OPENAI_API_KEY,
+    name: "AI_PROVIDER valid",
+    test: () => provider === "openai" || provider === "anthropic",
+  },
+  {
+    name: `${apiKeyVariable} set`,
+    test: () => !!process.env[apiKeyVariable],
   },
   {
     name: "TARGET_URL set",
@@ -88,8 +97,8 @@ if (failed === 0) {
   console.log(
     "\n⚠️  Some checks failed. Please review the QUICKSTART.md guide."
   );
-  if (!process.env.OPENAI_API_KEY) {
-    console.log("   - Set OPENAI_API_KEY in .env file");
+  if (!process.env[apiKeyVariable]) {
+    console.log(`   - Set ${apiKeyVariable} in .env file`);
   }
   if (!process.env.TARGET_URL) {
     console.log("   - Set TARGET_URL in .env file");

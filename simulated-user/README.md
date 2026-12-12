@@ -1,10 +1,10 @@
 # 🤖 Simulated User - AI-Powered Website Usability Testing
 
-An intelligent automation tool that simulates human users interacting with websites. Uses Playwright for browser automation and OpenAI's gpt-6.1-terra (specialized visual reasoning model) to make decisions and generate attention heatmaps.
+An intelligent automation tool that simulates human users interacting with websites. Uses Playwright for browser automation and OpenAI or Anthropic Claude for visual decisions and attention heatmaps.
 
 ## Features
 
-✨ **AI-Powered Navigation** – Uses OpenAI's gpt-6.1-terra (visual reasoning model) to analyze website screenshots and decide the next action  
+✨ **AI-Powered Navigation** – Uses an OpenAI or Claude vision model to analyze website screenshots and decide the next action
 📸 **Attention Heatmaps** – Visualizes where the AI focuses its attention on each page  
 🎯 **Goal-Oriented Testing** – Specify user goals and let the AI navigate toward them  
 📊 **System Usability Scale (SUS)** – Automatically evaluates website usability on a 0-100 scale  
@@ -29,7 +29,7 @@ An intelligent automation tool that simulates human users interacting with websi
    cp .env.example .env
    ```
    Edit `.env` and add:
-   - `OPENAI_API_KEY` – Your OpenAI API key
+   - `OPENAI_API_KEY` – Your OpenAI API key, or select Anthropic as shown below
    - `TARGET_URL` – The website to test (e.g., `https://example.com`)
    - `USER_GOAL` – (Optional) Override the default Reboot laptop checkout task
 
@@ -48,7 +48,7 @@ npm run dev
 The session will:
 1. Launch a browser and navigate to the target URL
 2. Take a screenshot
-3. Send it to gpt-6.1-terra for analysis
+3. Send it to the selected vision model for analysis
 4. Get recommended action and attention points
 5. Execute the action and repeat
 6. Stop early if goal reached or website breaks
@@ -61,13 +61,26 @@ The session will:
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENAI_API_KEY` | ✅ Yes | - | Your OpenAI API key |
+| `AI_PROVIDER` | ❌ No | `openai` | `openai` or `anthropic` |
+| `OPENAI_API_KEY` | For OpenAI | - | Your OpenAI API key |
+| `ANTHROPIC_API_KEY` | For Anthropic | - | Your Anthropic API key |
+| `AI_MODEL` | ❌ No | `gpt-6.1-terra` (OpenAI), `claude-sonnet-5-5` (Anthropic) | Vision-capable model ID for the selected provider |
 | `TARGET_URL` | ✅ Yes | - | Website URL to test |
 | `USER_GOAL` | ❌ No | Reboot cheapest Apple laptop checkout | Override the default task |
 | `MAX_ITERATIONS` | ❌ No | 5 | Maximum steps (may stop earlier with early stopping) |
 | `OUTPUT_DIR` | ❌ No | ./output | Where to save results |
 | `HEADLESS` | ❌ No | true | Run browser in headless mode |
 | `VIEWPORT_WIDTH` / `VIEWPORT_HEIGHT` | ❌ No | 1440 / 900 | Browser window size in pixels |
+
+To use Claude, add the following to `.env`:
+
+```dotenv
+AI_PROVIDER=anthropic
+ANTHROPIC_API_KEY=your-anthropic-api-key
+# AI_MODEL=claude-sonnet-5-5
+```
+
+The selected provider and model are used for both screenshot analysis and the final questionnaire. Screenshots, task history, and supplied test data are sent to that provider. Anthropic API usage is billed separately and requires access to the selected model.
 
 ## 📊 System Usability Scale (SUS) & Early Stopping
 
@@ -188,15 +201,15 @@ See [SUS_AND_EARLY_STOPPING.md](SUS_AND_EARLY_STOPPING.md) for complete details.
      ↓          ↓           ↓          ↓
   Browser   Vision API   Heatmap    SUS
 Controller Analyzer    Generator  Evaluator
-(Playwright)(gpt-6.1-terra)(SVG)  (Scoring)
+(Playwright)(AI model) (SVG)  (Scoring)
 ```
 
 ### Session Flow
 
 1. **Browser Launch** – Playwright launches chromium, navigates to target URL
 2. **Screenshot** – Full-page screenshot is captured
-3. **Vision Analysis** – Screenshot + context sent to gpt-6.1-terra
-4. **Action Decision** – gpt-6.1-terra returns:
+3. **Vision Analysis** – Screenshot + context sent to the selected model
+4. **Action Decision** – The model returns:
    - Next action (click, type, scroll, wait, navigate, none)
    - Reasoning for the action
    - Confidence score (0.0-1.0)
@@ -210,7 +223,7 @@ Controller Analyzer    Generator  Evaluator
 
 ### Vision Analysis Details
 
-gpt-6.1-terra analyzes:
+The selected model analyzes:
 - **Page layout** – Identifies interactive elements
 - **Content** – Reads text and understands context
 - **User goal** – Remembers what the user is trying to accomplish
@@ -219,16 +232,12 @@ gpt-6.1-terra analyzes:
 
 ## API Costs
 
-Each iteration costs approximately:
-- **Vision API call**: ~$0.01-0.05 USD (depends on image size)
-- With default 5 iterations: ~$0.05-0.25 USD per session
-
-Monitor your usage at [platform.openai.com/usage](https://platform.openai.com/usage).
+Costs depend on the selected provider, model, image size, and number of iterations, plus the final questionnaire call. Check the provider's current pricing and usage dashboard.
 
 ## Troubleshooting
 
-### "OPENAI_API_KEY is required"
-- Ensure `OPENAI_API_KEY` is set in `.env` or environment
+### API key is required
+- Set `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` in `.env` or the environment for the selected provider
 - Check that the key is valid and not expired
 
 ### Browser hangs/timeout
@@ -236,7 +245,7 @@ Monitor your usage at [platform.openai.com/usage](https://platform.openai.com/us
 - Some sites may require additional wait time
 
 ### No attention points generated
-- Claude may not detect interactive elements
+- The selected model may not detect interactive elements
 - Try with a different website or check page HTML structure
 - The AI will still provide action recommendations even if attention detection fails
 
@@ -265,6 +274,8 @@ import { SimulatedUser } from "./src/simulatedUser";
 const user = new SimulatedUser({
   targetUrl: "https://example.com",
   apiKey: process.env.OPENAI_API_KEY,
+  // For Claude: provider: "anthropic", apiKey: process.env.ANTHROPIC_API_KEY
+  // Optionally set model: "claude-sonnet-5-5"
   userGoal: "Find the pricing page",
   maxIterations: 10,
   outputDir: "./results",

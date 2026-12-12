@@ -15,13 +15,9 @@ const responses = {
 
 function mockClient(instance, result, inspect = () => {}) {
   instance.client = {
-    chat: {
-      completions: {
-        create: async (request) => {
-          inspect(request);
-          return { choices: [{ message: { content: JSON.stringify(result) } }] };
-        },
-      },
+    analyze: async (image, prompt) => {
+      inspect(prompt);
+      return { content: JSON.stringify(result), reason: "stop" };
     },
   };
 }
@@ -32,8 +28,7 @@ test("participant questionnaire includes persona, session context, responses and
   const screenshot = path.join(dir, "final.png");
   fs.writeFileSync(screenshot, "image");
   const evaluator = new SusEvaluator("test");
-  mockClient(evaluator, responses, (request) => {
-    const prompt = request.messages[0].content[1].text;
+  mockClient(evaluator, responses, (prompt) => {
     assert.match(prompt, /not a usability expert/);
     assert.match(prompt, /P1\. Were you able to complete the purchase/);
     assert.match(prompt, /P2\. Please describe any problems/);
@@ -57,8 +52,7 @@ test("navigation uses the participant persona and only supplied test data", asyn
   const screenshot = path.join(dir, "page.png");
   fs.writeFileSync(screenshot, "image");
   const analyzer = new VisionAnalyzer("test", { email: "test@example.com" });
-  mockClient(analyzer, { action: { type: "none", confidence: 1, reasoning: "Done" }, attentionPoints: [] }, (request) => {
-    const prompt = request.messages[0].content[1].text;
+  mockClient(analyzer, { action: { type: "none", confidence: 1, reasoning: "Done" }, attentionPoints: [] }, (prompt) => {
     assert.match(prompt, /not a usability expert/);
     assert.match(prompt, /email: test@example\.com/);
     assert.match(prompt, /Never invent form data/);

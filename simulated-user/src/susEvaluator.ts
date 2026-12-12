@@ -1,13 +1,13 @@
-import OpenAI from "openai";
 import fs from "fs";
-import { SystemUsabilityScale, SessionStep } from "./types.js";
+import { AIProvider, SystemUsabilityScale, SessionStep } from "./types.js";
 import { STUDY_PERSONA } from "./studyPrompt.js";
+import { VisionProvider } from "./visionProvider.js";
 
 export class SusEvaluator {
-  private client: OpenAI;
+  private client: VisionProvider;
 
-  constructor(apiKey: string) {
-    this.client = new OpenAI({ apiKey });
+  constructor(apiKey: string, provider?: AIProvider, model?: string) {
+    this.client = new VisionProvider(apiKey, provider, model);
   }
 
   async evaluateSessionUsability(
@@ -85,32 +85,10 @@ Respond with ONLY a valid JSON object (no markdown, no additional text):
   "analysis": "Brief explanation of your responses"
 }`;
 
-    const response = await this.client.chat.completions.create({
-      model: "gpt-6.1-terra",
-      max_completion_tokens: 2048,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "image_url",
-              image_url: {
-                url: `data:image/png;base64,${base64Image}`,
-                detail: "low",
-              },
-            },
-            {
-              type: "text",
-              text: evaluationPrompt,
-            },
-          ],
-        },
-      ],
-    });
-
-    const content = response.choices[0].message.content;
+    const response = await this.client.analyze(base64Image, evaluationPrompt, 2048);
+    const content = response.content;
     if (!content) {
-      throw new Error("No content in response from OpenAI for SUS evaluation");
+      throw new Error(`No content in response from ${this.client.name} for SUS evaluation (reason: ${response.reason})`);
     }
 
     const jsonMatch = content.match(/\{[\s\S]*\}/);

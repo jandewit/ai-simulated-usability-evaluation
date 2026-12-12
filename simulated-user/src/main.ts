@@ -1,10 +1,20 @@
 import "dotenv/config.js";
 import { SimulatedUser } from "./simulatedUser.js";
+import { SimulatedUserConfig } from "./types.js";
+
+const provider = process.env.AI_PROVIDER || "openai";
+if (provider !== "openai" && provider !== "anthropic") {
+  console.error(`❌ Error: AI_PROVIDER must be "openai" or "anthropic", got "${provider}"`);
+  process.exit(1);
+}
+const apiKeyVariable = provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
 
 // Configuration
-const config = {
+const config: SimulatedUserConfig = {
   targetUrl: process.env.TARGET_URL || "https://example.com",
-  apiKey: process.env.OPENAI_API_KEY || "",
+  apiKey: process.env[apiKeyVariable] || "",
+  provider,
+  model: process.env.AI_MODEL,
   userGoal: process.env.USER_GOAL,
   maxIterations: parseInt(process.env.MAX_ITERATIONS || "5"),
   outputDir: process.env.OUTPUT_DIR || "./output",
@@ -31,7 +41,7 @@ const config = {
 
 // Validate required config
 if (!config.apiKey) {
-  console.error("❌ Error: OPENAI_API_KEY environment variable is required");
+  console.error(`❌ Error: ${apiKeyVariable} environment variable is required`);
   process.exit(1);
 }
 

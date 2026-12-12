@@ -13,9 +13,13 @@ export interface TestData {
   cardCvc?: string;
 }
 
+export type AIProvider = "openai" | "anthropic";
+
 export interface SimulatedUserConfig {
   targetUrl: string;
   apiKey: string;
+  provider?: AIProvider;
+  model?: string;
   maxIterations?: number;
   outputDir?: string;
   userGoal?: string;

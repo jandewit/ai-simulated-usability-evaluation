@@ -1,15 +1,14 @@
-import OpenAI from "openai";
 import fs from "fs";
-import path from "path";
-import { ActionDecision, AttentionPoint, TestData } from "./types.js";
+import { ActionDecision, AIProvider, AttentionPoint, TestData } from "./types.js";
 import { STUDY_PERSONA } from "./studyPrompt.js";
+import { VisionProvider } from "./visionProvider.js";
 
 export class VisionAnalyzer {
-  private client: OpenAI;
+  private client: VisionProvider;
   private testData?: TestData;
 
-  constructor(apiKey: string, testData?: TestData) {
-    this.client = new OpenAI({ apiKey });
+  constructor(apiKey: string, testData?: TestData, provider?: AIProvider, model?: string) {
+    this.client = new VisionProvider(apiKey, provider, model);
     this.testData = testData;
   }
 
@@ -69,7 +68,7 @@ SCROLLING GUIDANCE:
 - Use "scroll": "down" or "scroll": "up" as needed
 
 ATTENTION POINTS INSTRUCTIONS:
-- ALWAYS include 2-4 attention points per action showing what you're focusing on
+- ALWAYS include at least 2-4 attention points per action showing what you're focusing on
 - attentionPoints is an array showing primary (high intensity 0.7-1.0), secondary (0.4-0.7), and tertiary (0.1-0.4) focus areas
 - Primary attention: Where you're interacting (highest intensity, e.g., 0.9)
 - Secondary attention: Related UI elements you're considering (medium intensity, e.g., 0.6)
@@ -78,6 +77,7 @@ ATTENTION POINTS INSTRUCTIONS:
 
 COORDINATE INSTRUCTIONS - MUST FOLLOW THESE RULES:
 - ALWAYS include coordinates for click and type actions
+- Aim at the center of the target element, not its edge or the edge of the screen
 - x and y MUST be between 0 and 100 (representing percentages of screen width/height)
 - x=0 is far left, x=100 is far right
 - y=0 is top, y=100 is bottom
@@ -130,46 +130,22 @@ Please respond with ONLY a valid JSON object (no markdown, no additional text):
   ]
 }`;
 
-    // Reasoning tokens count against max_completion_tokens, so a small budget can leave
-    // the visible answer empty. Retry a few times and report why if it keeps happening.
+    // Reasoning tokens can leave the visible answer empty; retry and report the reason.
     let content: string | null | undefined;
     for (let attempt = 1; attempt <= 3 && !content; attempt++) {
-      const response = await this.client.chat.completions.create({
-        model: "gpt-6.1-terra",
-        max_completion_tokens: 4096,
-        messages: [
-          {
-            role: "user",
-            content: [
-              {
-                type: "image_url",
-                image_url: {
-                  url: `data:image/png;base64,${base64Image}`,
-                  detail: "low",
-                },
-              },
-              {
-                type: "text",
-                text: userPrompt,
-              },
-            ],
-          },
-        ],
-      });
-
-      const choice = response.choices[0];
-      content = choice?.message?.content;
+      const response = await this.client.analyze(base64Image, userPrompt, 4096);
+      content = response.content;
       if (!content) {
-        const reason = choice?.message?.refusal || choice?.finish_reason || "unknown";
-        console.warn(`  ⚠️ Empty response from OpenAI (attempt ${attempt}/3, reason: ${reason})`);
+        const reason = response.reason;
+        console.warn(`  ⚠️ Empty response from ${this.client.name} (attempt ${attempt}/3, reason: ${reason})`);
         if (attempt === 3) {
-          throw new Error(`No content in response from OpenAI (reason: ${reason})`);
+          throw new Error(`No content in response from ${this.client.name} (reason: ${reason})`);
         }
       }
     }
 
     if (!content) {
-      throw new Error("No content in response from OpenAI");
+      throw new Error(`No content in response from ${this.client.name}`);
     }
 
     // Extract JSON from response (handle cases where it might be wrapped)
