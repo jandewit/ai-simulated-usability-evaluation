@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { AttentionPoint } from "./types.js";
+import { AttentionPoint, HeatmapMode } from "./types.js";
 
 export class HeatmapGenerator {
   static generateHeatmapOverlay(
@@ -8,11 +8,6 @@ export class HeatmapGenerator {
     attentionPoints: AttentionPoint[],
     outputPath: string
   ): void {
-    if (attentionPoints.length === 0) {
-      console.log("No attention points to visualize");
-      return;
-    }
-
     // Generate SVG heatmap overlay - use percentage-based coordinates
     const svgContent = this.generateSVGHeatmap(attentionPoints, screenshotPath);
     fs.writeFileSync(outputPath, svgContent);
@@ -68,9 +63,11 @@ export class HeatmapGenerator {
     heatmapSvgPath: string,
     outputPath: string,
     iteration: number,
-    attentionPoints: AttentionPoint[] = []
+    attentionPoints: AttentionPoint[] = [],
+    mode: HeatmapMode = "attention"
   ): void {
     const screenshot = path.basename(screenshotPath);
+    const clickMode = mode === "clicks";
 
     // Calculate stats
     const focusCount = attentionPoints.length;
@@ -81,6 +78,9 @@ export class HeatmapGenerator {
     // Generate attention points HTML
     const attentionPointsHTML = attentionPoints
       .map((point) => {
+        if (clickMode) {
+          return `<div class="attention-point"><strong>Click</strong><div class="attention-point-description">(${point.x.toFixed(1)}%, ${point.y.toFixed(1)}%)</div></div>`;
+        }
         const intensityLabel = point.intensity >= 0.7 ? "High" : point.intensity >= 0.4 ? "Medium" : "Low";
         return `
           <div class="attention-point">
@@ -111,7 +111,7 @@ export class HeatmapGenerator {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Attention Heatmap - Iteration ${iteration}</title>
+  <title>${clickMode ? "Click" : "Attention"} Heatmap - Iteration ${iteration}</title>
   <style>
     * {
       margin: 0;
@@ -300,14 +300,14 @@ export class HeatmapGenerator {
 <body>
   <div class="container">
     <div class="header">
-      <h1>🔥 AI User Attention Heatmap</h1>
-      <p>Iteration ${iteration} - Analysis of AI Focus and Interaction Patterns</p>
+      <h1>🔥 AI User ${clickMode ? "Click" : "Attention"} Heatmap</h1>
+      <p>Iteration ${iteration} - ${clickMode ? "Recorded browser clicks" : "Analysis of AI Focus and Interaction Patterns"}</p>
     </div>
 
     <div class="main-content">
       <div class="panel">
         <div class="panel-title">
-          📸 Screenshot with Attention Overlay
+          📸 Screenshot with ${clickMode ? "Click" : "Attention"} Overlay
         </div>
         <div class="panel-content">
           <div class="screenshot-wrapper">
@@ -318,12 +318,12 @@ export class HeatmapGenerator {
               </div>
             </div>
           </div>
-          <div class="legend">
+          ${clickMode ? `<div class="legend"><h4>📊 Click Legend</h4><p>Each marker represents a recorded click.</p></div>` : `<div class="legend">
             <h4>📊 Intensity Legend</h4>
             <div class="legend-item">
               <div class="legend-color color-high"></div>
               <span><strong>High Focus (0.7-1.0):</strong> Primary attention areas</span>
-            </div>
+            </div>`}
             <div class="legend-item">
               <div class="legend-color color-medium"></div>
               <span><strong>Medium Focus (0.4-0.7):</strong> Secondary attention areas</span>
@@ -338,7 +338,7 @@ export class HeatmapGenerator {
 
       <div class="panel">
         <div class="panel-title">
-          📊 Analysis & Focus Points
+          📊 ${clickMode ? "Click Details" : "Analysis & Focus Points"}
         </div>
         <div class="panel-content">
           <div class="info-grid">
@@ -347,20 +347,20 @@ export class HeatmapGenerator {
               <div class="info-card-value">#${iteration}</div>
             </div>
             <div class="info-card">
-              <div class="info-card-label">Focus Areas</div>
+              <div class="info-card-label">${clickMode ? "Clicks" : "Focus Areas"}</div>
               <div class="info-card-value">${focusCount}</div>
             </div>
-            <div class="info-card">
+            ${clickMode ? "" : `<div class="info-card">
               <div class="info-card-label">Avg Intensity</div>
               <div class="info-card-value">${avgIntensity}</div>
-            </div>
+            </div>`}
             <div class="info-card">
               <div class="info-card-label">Timestamp</div>
               <div class="info-card-value">${new Date().toLocaleTimeString()}</div>
             </div>
           </div>
 
-          <h3>🎯 Attention Focus Points</h3>
+          <h3>🎯 ${clickMode ? "Recorded Clicks" : "Attention Focus Points"}</h3>
           <div id="attention-points">
             ${attentionPointsHTML}
           </div>

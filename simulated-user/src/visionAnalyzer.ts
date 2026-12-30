@@ -2,6 +2,7 @@ import fs from "fs";
 import { ActionDecision, AIProvider, AttentionPoint, TestData } from "./types.js";
 import { STUDY_PERSONA } from "./studyPrompt.js";
 import { VisionProvider } from "./visionProvider.js";
+import { requestJson } from "./requestJson.js";
 
 export class VisionAnalyzer {
   private client: VisionProvider;
@@ -98,11 +99,11 @@ VALIDATION: Before responding, verify all coordinates are 0-100.
 Please respond with ONLY a valid JSON object (no markdown, no additional text):
 {
   "action": {
-    "type": "click" | "type" | "scroll" | "wait" | "navigate" | "none",
+    "type": "click",
     "target": "description of element to interact with (if applicable)",
     "value": "text to type or value to enter (if applicable) - for scroll, use 'up' or 'down'",
     "reasoning": "explanation of why you chose this action",
-    "confidence": 0.0-1.0,
+    "confidence": 0.9,
     "coordinates": {
       "x": 50,
       "y": 50
@@ -130,38 +131,25 @@ Please respond with ONLY a valid JSON object (no markdown, no additional text):
   ]
 }`;
 
-    // Reasoning tokens can leave the visible answer empty; retry and report the reason.
-    let content: string | null | undefined;
-    for (let attempt = 1; attempt <= 3 && !content; attempt++) {
-      const response = await this.client.analyze(base64Image, userPrompt, 4096);
-      content = response.content;
-      if (!content) {
-        const reason = response.reason;
-        console.warn(`  ⚠️ Empty response from ${this.client.name} (attempt ${attempt}/3, reason: ${reason})`);
-        if (attempt === 3) {
-          throw new Error(`No content in response from ${this.client.name} (reason: ${reason})`);
-        }
-      }
-    }
+    const parsed = await requestJson(this.client, base64Image, userPrompt, 4096);
 
-    if (!content) {
-      throw new Error(`No content in response from ${this.client.name}`);
-    }
+    const rawCoordinates: unknown = parsed.action.coordinates;
 
-    // Extract JSON from response (handle cases where it might be wrapped)
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error(`No JSON found in response: ${content}`);
-    }
-
-    const parsed = JSON.parse(jsonMatch[0]);
-
-    // Validate and fix coordinates
     if (parsed.action.coordinates) {
       const coords = parsed.action.coordinates;
-      // Clamp coordinates to 0-100 range
-      coords.x = Math.max(0, Math.min(100, coords.x));
-      coords.y = Math.max(0, Math.min(100, coords.y));
+      if (coords.x > 100 || coords.y > 100) {
+        console.warn("  ⚠️ Model coordinates above 100 are being divided by 10");
+      }
+      const x = coords.x > 100 ? coords.x / 10 : coords.x;
+      const y = coords.y > 100 ? coords.y / 10 : coords.y;
+      if (x < 0 || x > 100 || y < 0 || y > 100) {
+        console.warn("  ⚠️ Model coordinates are outside 0-100 and will be clamped");
+      }
+      parsed.action.coordinates = {
+        ...coords,
+        x: Math.max(0, Math.min(100, x)),
+        y: Math.max(0, Math.min(100, y)),
+      };
     }
 
     // Validate and fix attention points coordinates
@@ -177,6 +165,9 @@ Please respond with ONLY a valid JSON object (no markdown, no additional text):
 
     // Log the full parsed response for debugging
     console.log(`  📋 AI Response: action=${parsed.action.type}, confidence=${parsed.action.confidence}`);
+    if (rawCoordinates !== undefined) {
+      console.log(`     Raw coordinates: ${JSON.stringify(rawCoordinates)}`);
+    }
     if (parsed.action.coordinates) {
       console.log(`     Coordinates: (${parsed.action.coordinates.x}%, ${parsed.action.coordinates.y}%)`);
     }
@@ -188,6 +179,7 @@ Please respond with ONLY a valid JSON object (no markdown, no additional text):
         value: parsed.action.value,
         reasoning: parsed.action.reasoning,
         confidence: parsed.action.confidence,
+        rawCoordinates,
         coordinates: parsed.action.coordinates, // Extract coordinates from AI response
       },
       attentionPoints: parsed.attentionPoints || [],

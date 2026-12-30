@@ -8,12 +8,18 @@ if (provider !== "openai" && provider !== "anthropic") {
   process.exit(1);
 }
 const apiKeyVariable = provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+const heatmapMode = process.env.HEATMAP_MODE || "attention";
+if (heatmapMode !== "attention" && heatmapMode !== "clicks") {
+  console.error(`❌ Error: HEATMAP_MODE must be "attention" or "clicks", got "${heatmapMode}"`);
+  process.exit(1);
+}
 
 // Configuration
 const config: SimulatedUserConfig = {
   targetUrl: process.env.TARGET_URL || "https://example.com",
   apiKey: process.env[apiKeyVariable] || "",
   provider,
+  heatmapMode,
   model: process.env.AI_MODEL,
   userGoal: process.env.USER_GOAL,
   maxIterations: parseInt(process.env.MAX_ITERATIONS || "5"),

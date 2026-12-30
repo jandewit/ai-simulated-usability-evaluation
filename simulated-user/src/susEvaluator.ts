@@ -2,6 +2,7 @@ import fs from "fs";
 import { AIProvider, SystemUsabilityScale, SessionStep } from "./types.js";
 import { STUDY_PERSONA } from "./studyPrompt.js";
 import { VisionProvider } from "./visionProvider.js";
+import { requestJson } from "./requestJson.js";
 
 export class SusEvaluator {
   private client: VisionProvider;
@@ -85,18 +86,7 @@ Respond with ONLY a valid JSON object (no markdown, no additional text):
   "analysis": "Brief explanation of your responses"
 }`;
 
-    const response = await this.client.analyze(base64Image, evaluationPrompt, 2048);
-    const content = response.content;
-    if (!content) {
-      throw new Error(`No content in response from ${this.client.name} for SUS evaluation (reason: ${response.reason})`);
-    }
-
-    const jsonMatch = content.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
-      throw new Error(`No JSON found in SUS response: ${content}`);
-    }
-
-    const parsed = JSON.parse(jsonMatch[0]);
+    const parsed = await requestJson(this.client, base64Image, evaluationPrompt, 2048);
 
     if (!parsed || typeof parsed !== "object") {
       throw new Error("Invalid questionnaire response");

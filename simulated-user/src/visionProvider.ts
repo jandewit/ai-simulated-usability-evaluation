@@ -31,7 +31,7 @@ export class VisionProvider {
         messages: [{
           role: "user",
           content: [
-            { type: "image_url", image_url: { url: `data:image/png;base64,${base64Image}`, detail: "low" } },
+            { type: "image_url", image_url: { url: `data:image/png;base64,${base64Image}`, detail: "high" } },
             { type: "text", text: prompt },
           ],
         }],

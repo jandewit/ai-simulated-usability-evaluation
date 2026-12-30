@@ -2,19 +2,70 @@ import { chromium, Browser, Page } from "playwright";
 import path from "path";
 import { ActionDecision } from "./types.js";
 
+declare global {
+  interface Window {
+    __recordSimulatedUserClick(point: { clientX: number; clientY: number; pageX: number; pageY: number }): Promise<void>;
+    __simulatedUserClickHandler?: (event: MouseEvent) => void;
+  }
+}
+
+function installClickRecorder(): void {
+  if (window.__simulatedUserClickHandler) {
+    window.removeEventListener("click", window.__simulatedUserClickHandler, true);
+  }
+  window.__simulatedUserClickHandler = (event) => {
+    if (event.isTrusted) {
+      void window.__recordSimulatedUserClick({ clientX: event.clientX, clientY: event.clientY, pageX: event.pageX, pageY: event.pageY });
+    }
+  };
+  window.addEventListener("click", window.__simulatedUserClickHandler, true);
+}
+
 export class BrowserController {
   private browser: Browser | null = null;
   private page: Page | null = null;
   private outputDir: string;
+  private recordedClicks: { x: number; y: number }[] | null = null;
+  private pendingClicks: Promise<void>[] = [];
+  private clickRecordingEnabled = false;
 
   constructor(outputDir: string) {
     this.outputDir = outputDir;
   }
 
-  async launch(headless: boolean = true, viewport: { width: number; height: number } = { width: 1440, height: 900 }): Promise<void> {
+  async launch(headless: boolean = true, viewport: { width: number; height: number } = { width: 1440, height: 900 }, recordClicks: boolean = false): Promise<void> {
     this.browser = await chromium.launch({ headless });
     const context = await this.browser.newContext({ viewport });
+    if (recordClicks) {
+      await context.exposeBinding("__recordSimulatedUserClick", (source, point: { clientX: number; clientY: number; pageX: number; pageY: number }) => {
+        if (!this.recordedClicks || !this.page) return;
+        const clicks = this.recordedClicks;
+        const record = async () => {
+          if (source.frame === this.page?.mainFrame()) {
+            clicks.push({ x: point.pageX, y: point.pageY });
+          } else {
+            const frameElement = await source.frame.frameElement();
+            const box = await frameElement.boundingBox();
+            if (!box || !this.page) throw new Error("Cannot determine click position in frame");
+            const border = await frameElement.evaluate((element) => {
+              if (!(element instanceof Element)) throw new Error("Frame element is not an Element");
+              return { x: element.clientLeft, y: element.clientTop };
+            });
+            const scroll = await this.page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+            clicks.push({ x: box.x + border.x + point.clientX + scroll.x, y: box.y + border.y + point.clientY + scroll.y });
+          }
+        };
+        const pending = record().catch((error: unknown) => {
+          console.warn("⚠️ Could not record click position:", error);
+        });
+        this.pendingClicks.push(pending);
+        return pending;
+      });
+      await context.addInitScript(installClickRecorder);
+      this.clickRecordingEnabled = true;
+    }
     this.page = await context.newPage();
+    if (recordClicks) await this.page.evaluate(installClickRecorder);
   }
 
   async close(): Promise<void> {
@@ -34,13 +85,18 @@ export class BrowserController {
     return filepath;
   }
 
-  async executeAction(action: ActionDecision): Promise<void> {
+  async executeAction(action: ActionDecision, recordClicks: boolean = false): Promise<{ x: number; y: number }[]> {
     if (!this.page) throw new Error("Browser not launched");
+    if (recordClicks && !this.clickRecordingEnabled) throw new Error("Click recording was not enabled when the browser launched");
 
+    const clicks: { x: number; y: number }[] = [];
+    this.recordedClicks = recordClicks && action.action === "click" ? clicks : null;
+    this.pendingClicks = [];
     try {
       // Wait for page to be stable before executing action
       await this.page.waitForLoadState('networkidle').catch(() => {});
       await this.page.waitForTimeout(500);
+      if (this.recordedClicks) await this.page.evaluate(installClickRecorder);
 
       switch (action.action) {
         case "click":
@@ -73,7 +129,11 @@ export class BrowserController {
         }
       }
       console.warn(`⚠️ Action execution error: ${error instanceof Error ? error.message : error}`);
+    } finally {
+      await Promise.all(this.pendingClicks);
+      this.recordedClicks = null;
     }
+    return clicks;
   }
 
   private async clickElement(target?: string, coordinates?: { x: number; y: number }): Promise<void> {

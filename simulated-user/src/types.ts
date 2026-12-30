@@ -14,6 +14,7 @@ export interface TestData {
 }
 
 export type AIProvider = "openai" | "anthropic";
+export type HeatmapMode = "attention" | "clicks";
 
 export interface SimulatedUserConfig {
   targetUrl: string;
@@ -26,6 +27,7 @@ export interface SimulatedUserConfig {
   headless?: boolean;
   viewport?: { width: number; height: number };
   testData?: TestData;
+  heatmapMode?: HeatmapMode;
 }
 
 export interface ActionDecision {
@@ -34,6 +36,7 @@ export interface ActionDecision {
   value?: string;
   reasoning: string;
   confidence: number;
+  rawCoordinates?: unknown;
   coordinates?: {
     x: number; // 0-100 (percentage of screen width)
     y: number; // 0-100 (percentage of screen height)
@@ -53,6 +56,7 @@ export interface SessionStep {
   screenshotPath: string;
   action: ActionDecision;
   attentionPoints: AttentionPoint[];
+  clickPoints?: { x: number; y: number }[];
   pageTitle?: string;
   pageUrl?: string;
 }

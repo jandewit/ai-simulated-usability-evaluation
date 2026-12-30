@@ -69,6 +69,7 @@ The session will:
 | `USER_GOAL` | ❌ No | Reboot cheapest Apple laptop checkout | Override the default task |
 | `MAX_ITERATIONS` | ❌ No | 5 | Maximum steps (may stop earlier with early stopping) |
 | `OUTPUT_DIR` | ❌ No | ./output | Where to save results |
+| `HEATMAP_MODE` | ❌ No | `attention` | `attention` for AI attention points, or `clicks` for recorded browser clicks |
 | `HEADLESS` | ❌ No | true | Run browser in headless mode |
 | `VIEWPORT_WIDTH` / `VIEWPORT_HEIGHT` | ❌ No | 1440 / 900 | Browser window size in pixels |
 
@@ -81,6 +82,14 @@ ANTHROPIC_API_KEY=your-anthropic-api-key
 ```
 
 The selected provider and model are used for both screenshot analysis and the final questionnaire. Screenshots, task history, and supplied test data are sent to that provider. Anthropic API usage is billed separately and requires access to the selected model.
+
+Empty or malformed JSON responses are retried up to three total attempts for both screenshot analysis and the final questionnaire. If all attempts fail, the error is reported rather than using an incomplete response. Retries make additional provider requests and may incur charges.
+
+OpenAI screenshot requests use high image detail for navigation and the final questionnaire; this may increase image token usage and cost. This does not guarantee accurate reading or clicks.
+
+Set `HEATMAP_MODE=clicks` in `.env` to show only actual browser clicks, rather than AI-estimated attention points. Iterations without a recorded click have an empty overlay. Attention points remain in `session_report.json`; click coordinates are also saved there as percentages of the screenshot. Script-generated click events without an actual pointer click are not plotted. The screenshot is taken before the action, so markers may not align with elements that move or change between capture and the click, including fixed elements after scrolling.
+
+For each action with model-supplied coordinates, the console and `session_report.json` show `rawCoordinates` and the normalized `coordinates`. Each axis above 100 is divided by 10 (for example, 819 becomes 81.9%); remaining out-of-range values are clamped. This is a heuristic and cannot determine whether the model actually intended a decimal or another coordinate scale. These are model estimates, not necessarily the actual click: named-element matching can move the click. When click recording is enabled, compare them with the step's `clickPoints`.
 
 ## 📊 System Usability Scale (SUS) & Early Stopping
 

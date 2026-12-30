@@ -28,6 +28,9 @@ export class SimulatedUser {
   private consecutiveFailures: number = 0;
 
   constructor(config: SimulatedUserConfig) {
+    if (config.heatmapMode !== undefined && config.heatmapMode !== "attention" && config.heatmapMode !== "clicks") {
+      throw new Error(`Invalid heatmap mode: ${config.heatmapMode}`);
+    }
     this.config = {
       maxIterations: 5,
       outputDir: "./output",
@@ -67,7 +70,7 @@ export class SimulatedUser {
         console.log(`🎯 User Goal: ${this.config.userGoal}`);
       }
 
-      await this.browserController.launch(this.config.headless, this.config.viewport);
+      await this.browserController.launch(this.config.headless, this.config.viewport, this.config.heatmapMode === "clicks");
       await this.browserController.navigate(this.config.targetUrl);
 
       const maxIterations = this.config.maxIterations || 5;
@@ -153,26 +156,6 @@ export class SimulatedUser {
       previousActions
     );
 
-    // Generate heatmap
-    const heatmapSvgFileName = `heatmap_${iteration}.svg`;
-    const heatmapSvgPath = path.join(this.outputDir, heatmapSvgFileName);
-    HeatmapGenerator.generateHeatmapOverlay(
-      screenshotPath,
-      attentionPoints,
-      heatmapSvgPath
-    );
-
-    // Generate heatmap HTML visualization
-    const heatmapHtmlFileName = `heatmap_${iteration}.html`;
-    const heatmapHtmlPath = path.join(this.outputDir, heatmapHtmlFileName);
-    HeatmapGenerator.generateHeatmapHTML(
-      screenshotPath,
-      heatmapSvgPath,
-      heatmapHtmlPath,
-      iteration,
-      attentionPoints
-    );
-
     const step: SessionStep = {
       iteration,
       timestamp: new Date().toISOString(),
@@ -182,6 +165,7 @@ export class SimulatedUser {
       pageTitle: pageInfo.title,
       pageUrl: pageInfo.url,
     };
+    if (this.config.heatmapMode === "clicks") step.clickPoints = [];
 
     // Execute action AFTER capturing and analyzing the screenshot
     if (action.action !== "none") {
@@ -191,11 +175,30 @@ export class SimulatedUser {
       }
       console.log(`⚡ Executing: ${actionDesc}`);
       console.log(`   Confidence: ${(action.confidence * 100).toFixed(0)}% | Reason: ${action.reasoning}`);
-      await this.browserController.executeAction(action);
+      const clicks = await this.browserController.executeAction(action, this.config.heatmapMode === "clicks");
+      if (this.config.heatmapMode === "clicks") {
+        const screenshot = fs.readFileSync(screenshotPath);
+        const width = screenshot.readUInt32BE(16);
+        const height = screenshot.readUInt32BE(20);
+        step.clickPoints = clicks.map(({ x, y }) => ({ x: x / width * 100, y: y / height * 100 }));
+        if (step.clickPoints.some(({ x, y }) => x < 0 || x > 100 || y < 0 || y > 100)) {
+          console.warn("⚠️ A recorded click falls outside the captured screenshot");
+        }
+      }
       
       // Wait a bit for page to settle after action
       await this.browserController.waitForNavigation();
     }
+
+    const heatmapSvgPath = path.join(this.outputDir, `heatmap_${iteration}.svg`);
+    const heatmapHtmlPath = path.join(this.outputDir, `heatmap_${iteration}.html`);
+    const heatmapPoints = this.config.heatmapMode === "clicks"
+      ? (step.clickPoints ?? []).map(({ x, y }) => ({ x, y, intensity: 1, description: "Click" }))
+      : attentionPoints;
+    HeatmapGenerator.generateHeatmapOverlay(screenshotPath, heatmapPoints, heatmapSvgPath);
+    HeatmapGenerator.generateHeatmapHTML(
+      screenshotPath, heatmapSvgPath, heatmapHtmlPath, iteration, heatmapPoints, this.config.heatmapMode
+    );
 
     return step;
   }
